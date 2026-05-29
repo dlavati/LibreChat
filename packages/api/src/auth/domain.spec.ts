@@ -8,8 +8,10 @@ import {
   extractMCPServerDomain,
   isActionDomainAllowed,
   isAddressAllowed,
+  isEmailAllowlisted,
   isEmailDomainAllowed,
   isOAuthUrlAllowed,
+  resolveOAuthEmailAllowlist,
   isMCPDomainAllowed,
   isPrivateIP,
   isSSRFTarget,
@@ -115,6 +117,75 @@ describe('isEmailDomainAllowed', () => {
       const result = isEmailDomainAllowed(email, [null, 'DOMAIN1.COM', undefined]);
       expect(result).toBe(true);
     });
+  });
+});
+
+describe('isEmailAllowlisted', () => {
+  it('allows all emails when allowlist is undefined', () => {
+    expect(isEmailAllowlisted('user@example.com', undefined)).toBe(true);
+  });
+
+  it('denies all emails when allowlist is empty', () => {
+    expect(isEmailAllowlisted('user@example.com', [])).toBe(false);
+  });
+
+  it('denies falsy emails when allowlist is configured', () => {
+    expect(isEmailAllowlisted('', ['user@example.com'])).toBe(false);
+  });
+
+  it('matches comma-separated allowlists case-insensitively', () => {
+    const allowlist = ' user@example.com , Admin@Test.COM ';
+    expect(isEmailAllowlisted('User@Example.COM', allowlist)).toBe(true);
+    expect(isEmailAllowlisted('hacker@evil.com', allowlist)).toBe(false);
+  });
+
+  it('matches array allowlists and trims input email', () => {
+    expect(isEmailAllowlisted(' user@example.com ', ['user@example.com'])).toBe(true);
+  });
+});
+
+describe('resolveOAuthEmailAllowlist', () => {
+  const originalEnv = process.env;
+
+  beforeEach(() => {
+    process.env = { ...originalEnv };
+    delete process.env.GOOGLE_OAUTH_EMAIL_ALLOWLIST;
+    delete process.env.GOOGLE_OAUTH_EMAIL_WHITELIST;
+    delete process.env.GITHUB_OAUTH_EMAIL_ALLOWLIST;
+  });
+
+  afterAll(() => {
+    process.env = originalEnv;
+  });
+
+  it('returns undefined when nothing is configured', () => {
+    expect(resolveOAuthEmailAllowlist('google', {})).toBeUndefined();
+  });
+
+  it('reads allowlist from registration config', () => {
+    const result = resolveOAuthEmailAllowlist('google', {
+      oauthEmailAllowlist: { google: ['user@example.com'] },
+    });
+    expect(result).toEqual(['user@example.com']);
+  });
+
+  it('merges yaml and env allowlists', () => {
+    process.env.GOOGLE_OAUTH_EMAIL_ALLOWLIST = 'env@example.com';
+    const result = resolveOAuthEmailAllowlist('google', {
+      oauthEmailAllowlist: { google: ['yaml@example.com'] },
+    });
+    expect(result).toEqual(expect.arrayContaining(['yaml@example.com', 'env@example.com']));
+    expect(result).toHaveLength(2);
+  });
+
+  it('supports legacy GOOGLE_OAUTH_EMAIL_WHITELIST env var', () => {
+    process.env.GOOGLE_OAUTH_EMAIL_WHITELIST = 'legacy@example.com';
+    expect(resolveOAuthEmailAllowlist('google')).toEqual(['legacy@example.com']);
+  });
+
+  it('returns empty array when env is set but empty (deny-all semantics)', () => {
+    process.env.GOOGLE_OAUTH_EMAIL_ALLOWLIST = '';
+    expect(resolveOAuthEmailAllowlist('google')).toEqual([]);
   });
 });
 

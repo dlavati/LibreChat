@@ -1391,6 +1391,8 @@ export const configSchema = z.object({
     .object({
       socialLogins: z.array(z.string()).optional(),
       allowedDomains: z.array(z.string()).optional(),
+      /** Per-provider exact-email allowlists for OAuth sign-in (provider key is lowercase, e.g. google) */
+      oauthEmailAllowlist: z.record(z.string(), z.union([z.string(), z.array(z.string())])).optional(),
     })
     .default({ socialLogins: defaultSocialLogins }),
   balance: balanceSchema.optional(),

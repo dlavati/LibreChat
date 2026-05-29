@@ -1,9 +1,34 @@
 const { logger } = require('@librechat/data-schemas');
 const { ErrorTypes } = require('librechat-data-provider');
-const { isEnabled, isEmailDomainAllowed, resolveAppConfigForUser } = require('@librechat/api');
+const {
+  isEnabled,
+  isEmailDomainAllowed,
+  isEmailAllowlisted,
+  resolveOAuthEmailAllowlist,
+  resolveAppConfigForUser,
+} = require('@librechat/api');
 const { createSocialUser, handleExistingUser } = require('./process');
 const { getAppConfig } = require('~/server/services/Config');
 const { findUser } = require('~/models');
+
+const blockOAuthEmailNotAllowlisted = (provider, email, registration) => {
+  const allowlist = resolveOAuthEmailAllowlist(provider, registration);
+  if (allowlist === undefined) {
+    return null;
+  }
+
+  if (isEmailAllowlisted(email, allowlist)) {
+    return null;
+  }
+
+  logger.error(
+    `[${provider}Login] Authentication blocked - email not on OAuth allowlist [Email: ${email}]`,
+  );
+  const error = new Error(ErrorTypes.AUTH_FAILED);
+  error.code = ErrorTypes.AUTH_FAILED;
+  error.message = 'Email not authorized for this login provider';
+  return error;
+};
 
 const socialLogin =
   (provider, getProfileDetails, options = {}) =>
@@ -23,6 +48,15 @@ const socialLogin =
         error.code = ErrorTypes.AUTH_FAILED;
         error.message = 'Email domain not allowed';
         return cb(error);
+      }
+
+      const baseAllowlistError = blockOAuthEmailNotAllowlisted(
+        provider,
+        email,
+        baseConfig?.registration,
+      );
+      if (baseAllowlistError) {
+        return cb(baseAllowlistError);
       }
 
       const providerKey = `${provider}Id`;
@@ -53,6 +87,15 @@ const socialLogin =
         error.code = ErrorTypes.AUTH_FAILED;
         error.message = 'Email domain not allowed';
         return cb(error);
+      }
+
+      const tenantAllowlistError = blockOAuthEmailNotAllowlisted(
+        provider,
+        email,
+        appConfig?.registration,
+      );
+      if (tenantAllowlistError) {
+        return cb(tenantAllowlistError);
       }
 
       if (existingUser?.provider === provider) {

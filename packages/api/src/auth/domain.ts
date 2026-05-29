@@ -33,6 +33,95 @@ export function isEmailDomainAllowed(email: string, allowedDomains?: string[] | 
   return allowedDomains.some((allowedDomain) => allowedDomain?.toLowerCase() === domain);
 }
 
+function normalizeEmailAllowlistEntries(
+  allowlist: string | string[] | null | undefined,
+): string[] {
+  if (allowlist == null) {
+    return [];
+  }
+
+  const entries =
+    typeof allowlist === 'string'
+      ? allowlist.split(',')
+      : Array.isArray(allowlist)
+        ? allowlist
+        : [];
+
+  return entries.map((entry) => entry.toLowerCase().trim()).filter((entry) => entry.length > 0);
+}
+
+/**
+ * Resolves OAuth provider email allowlists from librechat.yaml and environment variables.
+ *
+ * Returns `undefined` when no allowlist is configured (all emails permitted for that provider).
+ * Returns an array (possibly empty) when a restriction is configured — an empty array denies every email.
+ *
+ * Environment variables (comma-separated emails):
+ * - `{PROVIDER}_OAUTH_EMAIL_ALLOWLIST` (e.g. `GOOGLE_OAUTH_EMAIL_ALLOWLIST`)
+ * - `GOOGLE_OAUTH_EMAIL_WHITELIST` (legacy name, Google only)
+ */
+export function resolveOAuthEmailAllowlist(
+  provider: string,
+  registration?: { oauthEmailAllowlist?: Record<string, string[] | string> } | null,
+): string[] | undefined {
+  const providerKey = provider.toLowerCase();
+  const fromConfig = registration?.oauthEmailAllowlist?.[providerKey];
+
+  const envKeys =
+    providerKey === 'google'
+      ? ['GOOGLE_OAUTH_EMAIL_ALLOWLIST', 'GOOGLE_OAUTH_EMAIL_WHITELIST']
+      : [`${providerKey.toUpperCase()}_OAUTH_EMAIL_ALLOWLIST`];
+
+  let envConfigured = false;
+  const fromEnv: string[] = [];
+  for (const envKey of envKeys) {
+    if (process.env[envKey] !== undefined) {
+      envConfigured = true;
+      fromEnv.push(...normalizeEmailAllowlistEntries(process.env[envKey]));
+    }
+  }
+
+  const configConfigured = fromConfig !== undefined;
+  const fromYaml = configConfigured ? normalizeEmailAllowlistEntries(fromConfig) : [];
+
+  if (!configConfigured && !envConfigured) {
+    return undefined;
+  }
+
+  return [...new Set([...fromYaml, ...fromEnv])];
+}
+
+/**
+ * Checks whether an email is on an OAuth provider allowlist.
+ * When `allowlist` is `undefined`, all emails are allowed (no restriction configured).
+ * When `allowlist` is an empty array, all emails are denied (restriction configured with no entries).
+ */
+export function isEmailAllowlisted(
+  email: string,
+  allowlist?: string[] | string | null,
+): boolean {
+  if (allowlist === undefined || allowlist === null) {
+    return true;
+  }
+
+  if (!email) {
+    return false;
+  }
+
+  const normalizedEntries = Array.isArray(allowlist)
+    ? normalizeEmailAllowlistEntries(allowlist)
+    : normalizeEmailAllowlistEntries(allowlist);
+
+  if (normalizedEntries.length === 0) {
+    return false;
+  }
+
+  return normalizedEntries.includes(email.toLowerCase().trim());
+}
+
+/** @deprecated Use {@link isEmailAllowlisted} */
+export const isEmailWhitelisted = isEmailAllowlisted;
+
 /**
  * Checks whether a hostname/IP literal and port appear in an admin-supplied
  * exemption list. Address match is case-insensitive and bracket-stripped, so

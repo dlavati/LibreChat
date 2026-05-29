@@ -189,6 +189,12 @@ registration:
   socialLogins: ['github', 'google', 'discord', 'openid', 'facebook', 'apple', 'saml']
   # allowedDomains:
   # - "gmail.com"
+  # Optional per-provider exact-email allowlists for OAuth (lowercase provider keys).
+  # When set for a provider, only listed emails may sign in via that provider.
+  # oauthEmailAllowlist:
+  #   google:
+  #     - user1@example.com
+  #     - user2@example.com
 
 # Example Balance settings
 # balance:

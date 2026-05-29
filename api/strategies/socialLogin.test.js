@@ -27,6 +27,8 @@ jest.mock('@librechat/api', () => ({
   ...jest.requireActual('@librechat/api'),
   isEnabled: jest.fn().mockReturnValue(true),
   isEmailDomainAllowed: jest.fn().mockReturnValue(true),
+  isEmailAllowlisted: jest.fn().mockReturnValue(true),
+  resolveOAuthEmailAllowlist: jest.fn().mockReturnValue(undefined),
   resolveAppConfigForUser: jest.fn().mockResolvedValue({
     fileStrategy: 'local',
     balance: { enabled: false },
@@ -319,6 +321,35 @@ describe('socialLogin', () => {
 
       expect(resolveAppConfigForUser).not.toHaveBeenCalled();
       expect(getAppConfig).toHaveBeenCalledWith({ baseOnly: true });
+    });
+
+    it('should block login when OAuth email allowlist rejects the email', async () => {
+      const { isEmailAllowlisted, resolveOAuthEmailAllowlist } = require('@librechat/api');
+      const provider = 'google';
+      const googleId = 'google-allowlist-blocked';
+      const email = 'blocked@example.com';
+
+      resolveOAuthEmailAllowlist.mockReturnValue(['allowed@example.com']);
+      isEmailAllowlisted.mockReturnValue(false);
+
+      const mockProfile = {
+        id: googleId,
+        emails: [{ value: email, verified: true }],
+        photos: [{ value: 'https://example.com/avatar.png' }],
+        name: { givenName: 'Blocked', familyName: 'User' },
+      };
+
+      findUser.mockResolvedValue(null);
+
+      const loginFn = socialLogin(provider, mockGetProfileDetails);
+      const callback = jest.fn();
+
+      await loginFn(null, null, null, mockProfile, callback);
+
+      expect(callback).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'Email not authorized for this login provider' }),
+      );
+      expect(createSocialUser).not.toHaveBeenCalled();
     });
 
     it('should block login when tenant config restricts the domain', async () => {
